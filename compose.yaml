@@ -10,7 +10,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: ${POSTGRES_DB:-freelancer_hub}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      # Solo localhost: el backend llega por la red interna de compose; no exponer la BD a la LAN
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - freelancer_hub_pgdata:/var/lib/postgresql/data:Z
     healthcheck:
@@ -39,9 +40,11 @@ services:
       JWT_REFRESH_EXPIRATION_DAYS: ${JWT_REFRESH_EXPIRATION_DAYS:-7}
       FIREBASE_SERVICE_ACCOUNT: /app/firebase-service-account.json
     volumes:
-      - ./firebase-service-account.json:/app/firebase-service-account.json:ro,Z
+      - ./firebase-service-account.json:/app/firebase-service-account.json:ro
+      - ./uploads:/app/uploads,Z
     ports:
-      - "${PORT:-4000}:4000"
+      # Solo localhost: el tráfico público entra por Cloudflare Tunnel (red host); evita falsear CF-Connecting-IP
+      - "127.0.0.1:${PORT:-4000}:4000"
 
 volumes:
   freelancer_hub_pgdata:

@@ -1,0 +1,10 @@
+[Unit]
+Description=Sondeo de disponibilidad FreelancerHub cada 5 min
+
+[Timer]
+OnCalendar=*:0/5
+Persistent=true
+Unit=freelancerhub-sla@availability.service
+
+[Install]
+WantedBy=timers.target

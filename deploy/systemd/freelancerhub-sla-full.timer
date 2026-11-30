@@ -1,0 +1,10 @@
+[Unit]
+Description=Flujo funcional completo FreelancerHub cada hora
+
+[Timer]
+OnCalendar=*:02
+Persistent=true
+Unit=freelancerhub-sla@full.service
+
+[Install]
+WantedBy=timers.target
