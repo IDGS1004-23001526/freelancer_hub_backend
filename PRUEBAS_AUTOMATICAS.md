@@ -9,7 +9,7 @@ Este documento explica qué pruebas automáticas tiene FreelancerHub, cómo se e
 | Suite de **disponibilidad** (13 verificaciones) | Servidor de producción, timer systemd | Cada 5 minutos |
 | Suite **funcional** (flujo de negocio completo, ~70 verificaciones) | Servidor de producción, timer systemd | Cada hora (minuto :02) |
 | Pruebas unitarias e integración (`pnpm test`) | GitHub Actions | En cada push; el deploy solo corre si pasan |
-| Pruebas E2E de interfaz (Playwright) | GitHub Actions (repo frontend) | En cada push |
+| Pruebas E2E de interfaz (Playwright, API simulada) | GitHub Actions (repo frontend) | En cada push; el deploy del frontend solo corre si pasan |
 
 Código de la suite: [`tests/sla/sla-suite.ts`](tests/sla/sla-suite.ts). Reporte histórico: [`tests/sla/sla-report.ts`](tests/sla/sla-report.ts). Timers: [`deploy/systemd/`](deploy/systemd/).
 
@@ -76,6 +76,32 @@ Simula un caso de negocio real de punta a punta. Cada corrida usa usuarios de pr
     - No se puede aprobar el hito mientras dura la disputa (fondos congelados).
     - Un usuario que no es ADMIN no puede ver el panel de mediación (403).
     - Si hay credenciales de mediador, el ADMIN ve la disputa, dictamina un reembolso y el contrato se cierra con custodia = 0.
+
+### 2.3 ¿Qué capa verifica cada prueba?
+
+| Prueba | Backend | Frontend |
+|---|---|---|
+| Suite SLA (disponibilidad y funcional) | **Completo**: llama a la API real por HTTP, igual que la app, y valida códigos, reglas de negocio, permisos y saldos en la BD | Solo disponibilidad: que la aplicación web publicada cargue (200) |
+| Playwright E2E (`e2e/core-business-flow.spec.ts`) | No: las respuestas de la API se simulan con `page.route` | **Completo**: abre un navegador real, llena formularios, da clics y valida lo que se ve en pantalla |
+| `pnpm test` (unitarias e integración) | Casos de uso, estrategias (RICE) y validaciones | No |
+
+La suite SLA no da clics en la interfaz: prueba la lógica a través de la API. La interfaz la cubre Playwright en CI. Juntas cubren las dos capas, y la suite SLA es la que corre de forma continua en producción.
+
+### 2.4 ¿Insertan datos?
+
+- **Disponibilidad (cada 5 min): no.** Solo consulta y recibe 200/401. Se puede correr las veces que sea.
+- **Funcional (cada hora): sí, datos reales en la BD.** Cada corrida crea 3 usuarios (cliente, freelancer y un tercero), 2 convocatorias, propuestas, 2 contratos, movimientos de billetera, reseñas, un chat y una disputa. Esto es intencional: así se prueba que escribir en la base de datos de verdad funciona.
+
+Para que esos datos no afecten a los usuarios reales:
+
+1. Todos los usuarios de prueba usan el dominio `@freelancerhub.test` y los títulos dicen `Prueba SLA <runId>`.
+2. Al terminar la corrida, las convocatorias quedan en `CLOSED`, así que no aparecen en el feed público.
+3. Las cuentas de prueba se excluyen de la lista de contactos del chat.
+4. El dinero es simulado: tarjetas tokenizadas de prueba y una CLABE ficticia.
+
+Ejemplo: al 30-nov-2026, producción tenía 37 usuarios `@freelancerhub.test` y 17 convocatorias de prueba, todas cerradas. Se pueden borrar en cualquier momento con un filtro por ese dominio.
+
+En la ejecución local (`scripts/run-tests.sh`), los datos van a la base de datos local en Podman, no a producción.
 
 ## 3. Módulos nuevos solicitados por el cliente y su efecto en las pruebas
 
@@ -165,9 +191,21 @@ SLA_MODE=availability API_URL=https://api.freelancerhub.org/api WEB_URL=https://
 # Reporte de lo acumulado en esta máquina
 npx tsx tests/sla/sla-report.ts
 
-# Todo en local (Postgres en Podman, backend, frontend y suite)
-bash scripts/run-tests.sh
+# Todo en local, en una sola tirada (recomendado para la demostración)
+bash scripts/run-tests.sh --clean
 ```
+
+`scripts/run-tests.sh` hace todo sin pasos manuales:
+
+1. Levanta Postgres en Podman (puerto 5433).
+2. Sincroniza el esquema de Prisma.
+3. Arranca el backend (:4000) y el frontend (:5173).
+4. Crea el mediador local `sla-mediador@freelancerhub.test` (ADMIN), si no existe.
+5. Corre la suite completa, 70 verificaciones.
+6. Imprime el reporte por módulo.
+7. Apaga el backend y el frontend que arrancó.
+
+Opciones: `--clean` borra los logs anteriores y `--loop` repite la suite cada 5 minutos hasta Ctrl+C. Requiere Podman, Node, `.env` con `DATABASE_URL` y dependencias instaladas en ambos repos.
 
 En el servidor:
 
