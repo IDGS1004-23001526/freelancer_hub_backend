@@ -23,6 +23,7 @@
     "prisma:studio": "prisma studio",
     "seed:demo": "tsx scripts/seed-demo.ts",
     "test:all": "tsx scripts/run-tests.ts",
+    "pruebas": "tsx scripts/menu-pruebas.ts",
     "test:sla": "tsx tests/sla/sla-suite.ts",
     "test:sla:loop": "bash -c 'while true; do tsx tests/sla/sla-suite.ts; sleep ${SLA_INTERVAL_SECONDS:-300}; done'",
     "sla:report": "tsx tests/sla/sla-report.ts",

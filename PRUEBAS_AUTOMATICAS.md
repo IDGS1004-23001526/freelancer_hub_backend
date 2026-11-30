@@ -6,6 +6,35 @@ Este documento explica qué pruebas automáticas tiene FreelancerHub, cómo se e
 
 Todo se corre desde la carpeta `freelancer_hub_backend` con **un solo comando**, que es **el mismo en Windows, Linux y macOS** (PowerShell, CMD o terminal). El comando levanta un entorno de prueba aislado y desechable: base de datos en memoria, backend y frontend. Corre la prueba, imprime el reporte y borra todo al terminar. Solo quedan los logs en `logs/sla/`.
 
+### La forma más fácil: el menú
+
+- **Windows:** doble clic en `pruebas.bat` (en la carpeta `freelancer_hub_backend`).
+- **Cualquier sistema:** `npm run pruebas`.
+
+Abre un menú con las 3 pruebas y una descripción corta de cada una. También permite:
+
+- Mostrar u ocultar el navegador de la prueba 3.
+- Borrar los logs anteriores antes de correr.
+- Ver el reporte acumulado.
+- **Diagnóstico**: revisa Node, Podman, la máquina de Podman, los dos repos, las dependencias, el `.env`, el navegador y los puertos, y dice exactamente qué falta y cómo resolverlo. Es lo primero que hay que correr en una computadora nueva.
+
+```
+═══ FreelancerHub · Pruebas automáticas ═══
+
+  [1] Prueba 1 · Disponibilidad (13 verificaciones, ~5 s)
+  [2] Prueba 2 · Funcional por API (70 verificaciones, ~10 s)
+  [3] Prueba 3 · Sistema completo en navegador (7 verificaciones, ~10 s)
+  [4] Las 3 pruebas juntas (77 verificaciones, ~30 s)
+
+  [N] Mostrar navegador en la prueba 3: SÍ
+  [L] Borrar logs anteriores antes de correr: SÍ
+  [D] Diagnóstico: revisar que la computadora tenga todo lo necesario
+  [R] Ver el reporte acumulado de los logs
+  [S] Salir
+```
+
+### Por comando
+
 | # | Prueba | Qué responde | Verificaciones | Comando |
 |---|---|---|---|---|
 | 1 | **Disponibilidad** | ¿Cada módulo está arriba y protegido? | 13 | `npm run test:all -- --clean --only disponibilidad` |
