@@ -19,6 +19,10 @@ import { Container } from './container.js';
 export function createApp(): Express {
   const app = express();
 
+  // Detrás de Cloudflare Tunnel: req.ip toma la IP real del cliente desde X-Forwarded-For
+  // (solo se confía en proxies de red privada/loopback, como el contenedor cloudflared).
+  app.set('trust proxy', 'loopback, linklocal, uniquelocal');
+
   // Middlewares globales de seguridad y utilidades
   app.use(
     helmet({

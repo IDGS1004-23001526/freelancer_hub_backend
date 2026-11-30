@@ -111,6 +111,7 @@ export const authRateLimiter = createRateLimitMiddleware({
     maxRequests: Number(process.env.AUTH_RATE_LIMIT_MAX) || 5,
     windowMs: 15 * 60 * 1000,
     keyPrefix: 'auth',
-    keyGenerator: (req: Request) => req.ip ?? 'anonymous',
+    // Cloudflare envía la IP real en CF-Connecting-IP; sin esto todos los usuarios compartirían el contador.
+    keyGenerator: (req: Request) => (req.headers['cf-connecting-ip'] as string | undefined) ?? req.ip ?? 'anonymous',
     message: 'Demasiados intentos de autenticación. Intenta de nuevo en 15 minutos.',
 });

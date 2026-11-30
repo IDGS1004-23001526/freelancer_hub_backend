@@ -15,6 +15,7 @@
  * Uso:
  *   pnpm test:sla                          # contra http://localhost:4000/api
  *   API_URL=https://api.freelancerhub.org/api WEB_URL=https://freelancerhub.org pnpm test:sla
+ *   SLA_MODE=availability pnpm test:sla   # solo disponibilidad (sin crear datos); por defecto: full
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,6 +24,7 @@ import { randomUUID } from 'node:crypto';
 const API = (process.env.API_URL || 'http://localhost:4000/api').replace(/\/$/, '');
 const WEB = process.env.WEB_URL || 'http://localhost:5173';
 const RUN_ID = randomUUID().slice(0, 8);
+const MODE = process.env.SLA_MODE === 'availability' ? 'availability' : 'full';
 const LOG_DIR = path.resolve(process.cwd(), 'logs', 'sla');
 const DAY = new Date().toISOString().slice(0, 10);
 const LOG_FILE = path.join(LOG_DIR, `${DAY}.jsonl`);
@@ -322,12 +324,14 @@ function summarize(): boolean {
 }
 
 async function main(): Promise<void> {
-    console.log(`FreelancerHub SLA suite  run=${RUN_ID}  api=${API}  web=${WEB}\n`);
+    console.log(`FreelancerHub SLA suite  run=${RUN_ID}  mode=${MODE}  api=${API}  web=${WEB}\n`);
     await availabilitySuite();
-    try {
-        await functionalSuite();
-    } catch (err) {
-        console.error(`\nFlujo funcional detenido: ${err instanceof Error ? err.message : String(err)}`);
+    if (MODE === 'full') {
+        try {
+            await functionalSuite();
+        } catch (err) {
+            console.error(`\nFlujo funcional detenido: ${err instanceof Error ? err.message : String(err)}`);
+        }
     }
     const ok = summarize();
     process.exitCode = ok ? 0 : 1;

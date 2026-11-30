@@ -30,6 +30,7 @@ services:
     environment:
       PORT: ${PORT:-4000}
       NODE_ENV: ${NODE_ENV:-production}
+      AUTH_RATE_LIMIT_MAX: ${AUTH_RATE_LIMIT_MAX:-5}
       CLIENT_ORIGIN: ${CLIENT_ORIGIN:-*}
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-freelancer_hub}?schema=public
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-freelancer_hub_super_secret_access_jwt_key_2026!#}
