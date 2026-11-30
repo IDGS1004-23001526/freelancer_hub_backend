@@ -24,6 +24,16 @@ node_modules/.bin/tsx tests/sla/sla-report.ts            # histórico por módul
 node_modules/.bin/tsx tests/sla/sla-report.ts 2026-12-01 # un día
 ```
 
+## Limpieza de datos de prueba
+
+Al terminar cada corrida, `ExecStartPost` ejecuta `tests/sla/sla-cleanup.ts`. El script borra las cuentas de prueba (`sla-client-*`, `sla-freelancer-*`, `e2e-ui-*` en `@freelancerhub.test`) y todo lo que crearon, en cascada. En modo `availability` no hace nada. El mediador y las cuentas reales nunca se tocan. Cada limpieza se registra en `logs/sla/cleanup.jsonl`.
+
+```bash
+node_modules/.bin/tsx tests/sla/sla-cleanup.ts --dry-run   # cuántos borraría, sin borrar
+```
+
+Tras cambiar `freelancerhub-sla@.service` hay que volver a copiarlo y ejecutar `systemctl --user daemon-reload`.
+
 ## Alertas
 
 La suite registra cambios de estado por módulo en `logs/sla/alerts.jsonl`:

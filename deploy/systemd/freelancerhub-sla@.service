@@ -12,6 +12,9 @@ Environment=SLA_MODE=%i
 # Opcional: SLA_ALERT_WEBHOOK_URL=https://discord.com/api/webhooks/... (el '-' ignora si no existe)
 EnvironmentFile=-%h/.config/freelancerhub-sla.env
 ExecStart=%h/freelancer_hub_backend/node_modules/.bin/tsx tests/sla/sla-suite.ts
+# Al terminar, borra los datos que creo la corrida (solo cuentas de prueba @freelancerhub.test);
+# la evidencia queda en logs/sla/. En modo availability no hace nada porque no se crean datos.
+ExecStartPost=%h/freelancer_hub_backend/node_modules/.bin/tsx tests/sla/sla-cleanup.ts
 # exit 1 = algun check fallo o SLO no cumplido; queda en logs, no es error del servicio
 SuccessExitStatus=1
 TimeoutStartSec=300

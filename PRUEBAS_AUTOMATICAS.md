@@ -113,21 +113,19 @@ Cuando un paso falla, se guardan una captura de pantalla y una traza en `logs/sl
 
 Corre en local, no en el servidor de producción, porque requiere un navegador instalado.
 
-### 2.4 ¿Insertan datos?
+### 2.4 ¿Insertan datos? ¿Se quedan?
 
-- **Disponibilidad (cada 5 min): no.** Solo consulta y recibe 200/401. Se puede correr las veces que sea.
-- **Funcional (cada hora): sí, datos reales en la BD.** Cada corrida crea 3 usuarios (cliente, freelancer y un tercero), 2 convocatorias, propuestas, 2 contratos, movimientos de billetera, reseñas, un chat y una disputa. Esto es intencional: así se prueba que escribir en la base de datos de verdad funciona.
+- **Disponibilidad (cada 5 min): no.** Solo consulta y recibe 200/401.
+- **Funcional (cada hora): sí, pero se borran al terminar la corrida.**
+  - Durante la corrida crea datos reales: 3 usuarios, 2 convocatorias, propuestas, 2 contratos, movimientos de billetera, reseñas, un chat y una disputa. Así se comprueba que escribir en la base de datos funciona de verdad.
+  - Al terminar, el timer ejecuta [`tests/sla/sla-cleanup.ts`](tests/sla/sla-cleanup.ts), que elimina esas cuentas y todo lo relacionado en cascada (`onDelete: Cascade` en el esquema).
+  - Solo borra cuentas del dominio reservado `@freelancerhub.test` con los prefijos de la suite (`sla-client-`, `sla-freelancer-`, `e2e-ui-`). Nunca toca al mediador ni a ninguna cuenta real.
+  - Cada limpieza queda registrada en `logs/sla/cleanup.jsonl`.
+- **Local (`scripts/run-tests.sh`): no deja nada.** Cada ejecución crea una base de datos **desechable** en Podman, en memoria (tmpfs) y sin volumen, con puertos propios (5434, 4100 y 5174). Al terminar, se eliminan la base, el backend y el frontend de prueba. Nunca usa ni modifica la base de datos de desarrollo ni la de producción.
 
-Para que esos datos no afecten a los usuarios reales:
+Mientras existen, los datos de prueba tampoco se ven: las convocatorias quedan en `CLOSED` y las cuentas de prueba se excluyen del chat.
 
-1. Todos los usuarios de prueba usan el dominio `@freelancerhub.test` y los títulos dicen `Prueba SLA <runId>`.
-2. Al terminar la corrida, las convocatorias quedan en `CLOSED`, así que no aparecen en el feed público.
-3. Las cuentas de prueba se excluyen de la lista de contactos del chat.
-4. El dinero es simulado: tarjetas tokenizadas de prueba y una CLABE ficticia.
-
-Ejemplo: al 30-nov-2026, producción tenía 37 usuarios `@freelancerhub.test` y 17 convocatorias de prueba, todas cerradas. Se pueden borrar en cualquier momento con un filtro por ese dominio.
-
-En la ejecución local (`scripts/run-tests.sh`), los datos van a la base de datos local en Podman, no a producción.
+**La evidencia no se pierde con la limpieza**: vive en los logs (`logs/sla/*.jsonl`), no en esos registros. Por eso se puede entregar el sistema a un cliente y correr las pruebas cuantas veces sea sin ensuciar sus datos.
 
 ### 2.5 Respuesta corta para la exposición
 
@@ -142,11 +140,8 @@ En la ejecución local (`scripts/run-tests.sh`), los datos van a la base de dato
 > **¿Las pruebas insertan datos?**
 >
 > - La de disponibilidad no.
-> - La funcional sí, en la base de datos real y a propósito, para demostrar que guardar datos funciona. Esos datos se aíslan:
->   - Los usuarios usan el dominio `@freelancerhub.test`.
->   - Las convocatorias quedan cerradas y no salen en el feed.
->   - Las cuentas de prueba no aparecen en el chat.
->   - El dinero es simulado.
+> - La funcional sí, en la base de datos real y a propósito, para demostrar que guardar datos funciona. Pero **al terminar cada corrida se borran solos**: solo las cuentas de prueba `@freelancerhub.test` y todo lo que crearon. La evidencia queda en los logs.
+> - La ejecución local usa una **base de datos desechable** que se elimina al terminar, así que no toca ni los datos de desarrollo ni los de producción.
 
 ## 3. Módulos nuevos solicitados por el cliente y su efecto en las pruebas
 
@@ -245,14 +240,14 @@ bash scripts/run-tests.sh --clean --headed
 
 `scripts/run-tests.sh` hace todo sin pasos manuales:
 
-1. Levanta Postgres en Podman (puerto 5433).
-2. Sincroniza el esquema de Prisma.
-3. Arranca el backend (:4000) y el frontend (:5173).
-4. Crea el mediador local `sla-mediador@freelancerhub.test` (ADMIN), si no existe.
+1. Levanta una base de datos **desechable** en Podman: vacía, en memoria y en el puerto 5434.
+2. Crea el esquema de Prisma.
+3. Arranca el backend (:4100) y el frontend (:5174) de prueba.
+4. Crea el mediador `sla-mediador@freelancerhub.test` (ADMIN) en esa base.
 5. Corre la suite de la API (70 verificaciones).
 6. Corre la E2E de sistema completo en navegador (7 verificaciones, módulo `E2E_UI`).
 7. Imprime el reporte por módulo (77 verificaciones).
-8. Apaga el backend y el frontend que arrancó.
+8. Elimina la base de datos desechable y apaga el backend y el frontend de prueba. Solo quedan los logs.
 
 Opciones:
 
@@ -263,6 +258,7 @@ Opciones:
 Requisitos:
 
 - Podman y Node.
+- Puertos 5434, 4100 y 5174 libres; si alguno está ocupado, el script se detiene sin tocar nada.
 - `.env` con `DATABASE_URL`.
 - Dependencias instaladas en ambos repos.
 - Chromium: el de Playwright (`npx playwright install chromium`) o el del sistema, que se detecta solo.
