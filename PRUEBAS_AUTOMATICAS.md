@@ -4,18 +4,38 @@ Este documento explica qué pruebas automáticas tiene FreelancerHub, cómo se e
 
 ## Las 3 pruebas: cómo correrlas
 
-Todo se corre desde `freelancer_hub_backend` con **un solo comando**. El script levanta un entorno de prueba aislado y desechable: base de datos en memoria, backend y frontend. Corre la prueba, imprime el reporte y borra todo al terminar. Solo quedan los logs en `logs/sla/`.
+Todo se corre desde la carpeta `freelancer_hub_backend` con **un solo comando**, que es **el mismo en Windows, Linux y macOS** (PowerShell, CMD o terminal). El comando levanta un entorno de prueba aislado y desechable: base de datos en memoria, backend y frontend. Corre la prueba, imprime el reporte y borra todo al terminar. Solo quedan los logs en `logs/sla/`.
 
 | # | Prueba | Qué responde | Verificaciones | Comando |
 |---|---|---|---|---|
-| 1 | **Disponibilidad** | ¿Cada módulo está arriba y protegido? | 13 | `bash scripts/run-tests.sh --clean --only disponibilidad` |
-| 2 | **Funcional** (flujo de negocio por API; incluye la 1) | ¿La lógica de negocio funciona de punta a punta? | 70 | `bash scripts/run-tests.sh --clean --only funcional` |
-| 3 | **Sistema completo** (navegador real, sin simulaciones) | ¿Frontend, backend y base de datos funcionan juntos? | 7 | `bash scripts/run-tests.sh --clean --only sistema --headed` |
-| — | **Las 3 juntas** | Todo lo anterior en una sola tirada | 77 | `bash scripts/run-tests.sh --clean --headed` |
+| 1 | **Disponibilidad** | ¿Cada módulo está arriba y protegido? | 13 | `npm run test:all -- --clean --only disponibilidad` |
+| 2 | **Funcional** (flujo de negocio por API; incluye la 1) | ¿La lógica de negocio funciona de punta a punta? | 70 | `npm run test:all -- --clean --only funcional` |
+| 3 | **Sistema completo** (navegador real, sin simulaciones) | ¿Frontend, backend y base de datos funcionan juntos? | 7 | `npm run test:all -- --clean --only sistema --headed` |
+| — | **Las 3 juntas** | Todo lo anterior en una sola tirada | 77 | `npm run test:all -- --clean --headed` |
 
+- El `--` después de `test:all` es obligatorio: así npm le pasa las opciones al script.
 - `--clean` borra los logs anteriores para que el reporte muestre solo esa ejecución.
 - `--headed` muestra el navegador mientras la prueba 3 llena formularios y da clics por su cuenta. Sin esa opción, corre oculto.
 - Al final de cada comando sale el reporte por módulo: verificaciones, fallas, disponibilidad y p95.
+
+### Preparar la computadora (una sola vez)
+
+1. **Node.js 20 o superior** y **Podman**.
+   - En Windows: instala Podman Desktop y crea la máquina de Podman. El comando la enciende solo si está apagada.
+2. Clona los **dos repos en la misma carpeta**, con estos nombres:
+   ```
+   alguna-carpeta/
+   ├── freelancer_hub_backend/
+   └── freelancer_hub_frontend/
+   ```
+3. Instala dependencias en los dos: `npm install` (o `pnpm install`).
+4. Pon el archivo `.env` en `freelancer_hub_backend` (el mismo que usan para desarrollo). La prueba **no** usa su `DATABASE_URL`: crea su propia base desechable.
+5. Navegador para la prueba 3:
+   - **Windows:** no hay que instalar nada. Usa Microsoft Edge, que viene con el sistema.
+   - **Linux/macOS:** usa el Chromium o Chrome instalado. Si no hay, ejecuta `npx playwright install chromium` en `freelancer_hub_frontend`.
+6. Los puertos 5434, 4100 y 5174 deben estar libres. Si alguno está ocupado, el comando se detiene sin tocar nada.
+
+Si se interrumpe con **Ctrl+C**, igual se borran la base desechable, el backend y el frontend de prueba.
 
 En el servidor de producción, las pruebas 1 y 2 corren solas por timer: la 1 cada 5 minutos y la 2 cada hora, con limpieza de sus datos al terminar (ver sección 2.4). La prueba 3 se ejecuta en local.
 
@@ -27,7 +47,7 @@ En el servidor de producción, las pruebas 1 y 2 corren solas por timer: la 1 ca
 | Suite **funcional** (flujo de negocio completo, ~70 verificaciones) | Servidor de producción, timer systemd | Cada hora (minuto :02) |
 | Pruebas unitarias e integración (`pnpm test`) | GitHub Actions | En cada push; el deploy solo corre si pasan |
 | Pruebas E2E de interfaz (Playwright, API simulada) | GitHub Actions (repo frontend) | En cada push; el deploy del frontend solo corre si pasan |
-| **E2E de sistema completo** (Playwright, sin simulaciones, 7 verificaciones) | Local, con `scripts/run-tests.sh` | En cada ejecución local, después de la suite |
+| **E2E de sistema completo** (Playwright, sin simulaciones, 7 verificaciones) | Local, con `npm run test:all` | En cada ejecución local, después de la suite |
 
 Código de la suite: [`tests/sla/sla-suite.ts`](tests/sla/sla-suite.ts). Reporte histórico: [`tests/sla/sla-report.ts`](tests/sla/sla-report.ts). Timers: [`deploy/systemd/`](deploy/systemd/).
 
@@ -108,7 +128,7 @@ La suite SLA no da clics en la interfaz: prueba la lógica a través de la API. 
 
 ### 2.3.1 E2E de sistema completo (módulo `E2E_UI`)
 
-Es 100% automática: Playwright abre Chromium y llena los formularios y da los clics por su cuenta. Cada paso hace algo en pantalla y luego lo comprueba por **otra vía**, para demostrar que el dato atravesó todas las capas:
+Es 100% automática: Playwright abre un navegador (Chromium, o Edge en Windows) y llena los formularios y da los clics por su cuenta. Cada paso hace algo en pantalla y luego lo comprueba por **otra vía**, para demostrar que el dato atravesó todas las capas:
 
 ```
 navegador -> frontend -> API -> base de datos -> API -> frontend de otro usuario
@@ -138,7 +158,7 @@ Corre en local, no en el servidor de producción, porque requiere un navegador i
   - Al terminar, el timer ejecuta [`tests/sla/sla-cleanup.ts`](tests/sla/sla-cleanup.ts), que elimina esas cuentas y todo lo relacionado en cascada (`onDelete: Cascade` en el esquema).
   - Solo borra cuentas del dominio reservado `@freelancerhub.test` con los prefijos de la suite (`sla-client-`, `sla-freelancer-`, `e2e-ui-`). Nunca toca al mediador ni a ninguna cuenta real.
   - Cada limpieza queda registrada en `logs/sla/cleanup.jsonl`.
-- **Local (`scripts/run-tests.sh`): no deja nada.** Cada ejecución crea una base de datos **desechable** en Podman, en memoria (tmpfs) y sin volumen, con puertos propios (5434, 4100 y 5174). Al terminar, se eliminan la base, el backend y el frontend de prueba. Nunca usa ni modifica la base de datos de desarrollo ni la de producción.
+- **Local (`npm run test:all`): no deja nada.** Cada ejecución crea una base de datos **desechable** en Podman, en memoria (tmpfs) y sin volumen, con puertos propios (5434, 4100 y 5174). Al terminar, se eliminan la base, el backend y el frontend de prueba. Nunca usa ni modifica la base de datos de desarrollo ni la de producción.
 
 Mientras existen, los datos de prueba tampoco se ven: las convocatorias quedan en `CLOSED` y las cuentas de prueba se excluyen del chat.
 
@@ -152,7 +172,7 @@ Mientras existen, los datos de prueba tampoco se ven: las convocatorias quedan e
 >
 > - La suite que corre siempre en producción (cada 5 minutos y cada hora) prueba el **backend a fondo**: lógica de negocio, permisos, saldos y base de datos, todo a través de la API real. Del frontend verifica que la aplicación web publicada esté arriba.
 > - Las **pantallas** (clics, formularios y lo que ve el usuario) las prueba **Playwright** en GitHub Actions en cada push. El despliegue del frontend solo ocurre si esas pruebas pasan.
-> - El **sistema completo junto** lo prueba la **E2E de sistema completo**, que corre en `scripts/run-tests.sh`. Un navegador real, sin simulaciones, se registra, publica una convocatoria y entra con otro usuario a verla. Cada paso se comprueba también contra la API, así que demuestra que el dato viajó de la pantalla a la base de datos y de regreso a la pantalla de otra persona. Es 100% automática.
+> - El **sistema completo junto** lo prueba la **E2E de sistema completo**, que corre en local con `npm run test:all`. Un navegador real, sin simulaciones, se registra, publica una convocatoria y entra con otro usuario a verla. Cada paso se comprueba también contra la API, así que demuestra que el dato viajó de la pantalla a la base de datos y de regreso a la pantalla de otra persona. Es 100% automática.
 >
 > **¿Las pruebas insertan datos?**
 >
@@ -248,14 +268,14 @@ SLA_MODE=availability API_URL=https://api.freelancerhub.org/api WEB_URL=https://
 # Reporte de lo acumulado en esta máquina
 npx tsx tests/sla/sla-report.ts
 
-# Todo en local, en una sola tirada (recomendado para la demostración)
-bash scripts/run-tests.sh --clean
+# Todo en local, en una sola tirada (Windows, Linux o macOS)
+npm run test:all -- --clean
 
 # Igual, pero mostrando el navegador de la E2E para que se vea en vivo
-bash scripts/run-tests.sh --clean --headed
+npm run test:all -- --clean --headed
 ```
 
-`scripts/run-tests.sh` hace todo sin pasos manuales:
+`npm run test:all` ejecuta [`scripts/run-tests.ts`](scripts/run-tests.ts) y hace todo sin pasos manuales (en Linux/macOS, `bash scripts/run-tests.sh` es un atajo al mismo script):
 
 1. Levanta una base de datos **desechable** en Podman: vacía, en memoria y en el puerto 5434.
 2. Crea el esquema de Prisma.
@@ -273,13 +293,7 @@ Opciones:
 - `--only disponibilidad|funcional|sistema` corre solo una de las 3 pruebas.
 - `--loop` repite todo cada 5 minutos hasta Ctrl+C.
 
-Requisitos:
-
-- Podman y Node.
-- Puertos 5434, 4100 y 5174 libres; si alguno está ocupado, el script se detiene sin tocar nada.
-- `.env` con `DATABASE_URL`.
-- Dependencias instaladas en ambos repos.
-- Chromium: el de Playwright (`npx playwright install chromium`) o el del sistema, que se detecta solo.
+Requisitos: ver "Preparar la computadora" al inicio de este documento.
 
 En el servidor:
 
