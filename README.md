@@ -97,6 +97,10 @@ Estructura y prioriza la lista de entregables e hitos del proyecto maximizando e
 
 $$\text{RICE Score} = \frac{\text{Alcance} \times \text{Impacto} \times \text{Confianza}}{\text{Esfuerzo}}$$
 
+Endpoint: `POST /api/v1/contracts/:id/milestones/prioritize` (solo contratos en borrador). Implementado con patrón Strategy en `src/domain/services/milestone-prioritization.strategy.ts`.
+
+> 🧪 **Pruebas automáticas, logs y niveles de servicio:** ver [PRUEBAS_AUTOMATICAS.md](PRUEBAS_AUTOMATICAS.md).
+
 ---
 
 ## 📱 Ecosistema de Aplicaciones

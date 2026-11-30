@@ -653,6 +653,9 @@ model ContractMilestone {
   submittedAt        DateTime?               @map("submitted_at") @db.Timestamptz(6)
   approvedAt         DateTime?               @map("approved_at") @db.Timestamptz(6)
   correctionFeedback String?                 @map("correction_feedback") @db.Text
+  /// HU-09: métricas RICE capturadas ({reach, impact, confidence, effort}) y puntaje calculado
+  riceMetrics        Json?                   @map("rice_metrics")
+  riceScore          Decimal?                @map("rice_score") @db.Decimal(12, 4)
   createdAt          DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
 

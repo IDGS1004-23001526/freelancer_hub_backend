@@ -5,6 +5,7 @@ import { createContractSchema, openDisputeSchema, resolveDisputeSchema } from '.
 import { roleGuard } from '../middlewares/role.middleware.js';
 import { UserRole } from '../../domain/value-objects/user-role.enum.js';
 import { createChangeRequestSchema, signChangeRequestSchema } from '../../application/validation/scope-change.schemas.js';
+import { prioritizeMilestonesSchema } from '../../application/validation/prioritization.schemas.js';
 
 
 export const contractRouter = Router();
@@ -23,6 +24,14 @@ contractRouter.get(
  * @ruta GET /api/v1/contracts/:id
  * @descripcion Obtiene el detalle de un contrato y sus hitos
  */
+// Debe ir antes de '/:id' para que 'disputes' no se interprete como ID
+contractRouter.get(
+    '/disputes',
+    Container.authMiddleware,
+    roleGuard([UserRole.ADMIN]),
+    Container.contractController.listDisputes
+);
+
 contractRouter.get(
     '/:id',
     Container.authMiddleware,
@@ -89,6 +98,13 @@ contractRouter.get(
     '/:id/versions',
     Container.authMiddleware,
     Container.contractController.getVersions
+);
+
+contractRouter.post(
+    '/:id/milestones/prioritize',
+    Container.authMiddleware,
+    validateBody(prioritizeMilestonesSchema),
+    Container.contractController.prioritizeMilestones
 );
 
 contractRouter.post(

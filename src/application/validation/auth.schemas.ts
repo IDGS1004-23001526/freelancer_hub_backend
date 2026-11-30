@@ -66,8 +66,9 @@ export const registerSchema = z
           .max(100, 'El nombre completo no puede superar los 100 caracteres')
       ),
     role: z
-      .enum([UserRole.CLIENT, UserRole.FREELANCER, UserRole.ADMIN], {
-        errorMap: () => ({ message: 'El rol debe ser CLIENT, FREELANCER o ADMIN' }),
+      // ADMIN no se puede auto-asignar en el registro público; se otorga con scripts/promote-admin.ts
+      .enum([UserRole.CLIENT, UserRole.FREELANCER], {
+        errorMap: () => ({ message: 'El rol debe ser CLIENT o FREELANCER' }),
       })
       .default(UserRole.FREELANCER),
   })
@@ -123,7 +124,7 @@ export const googleAuthSchema = z.object({
     .string({ required_error: 'El idToken de Google es obligatorio' })
     .min(10, 'El idToken de Google no es válido'),
   role: z
-    .enum([UserRole.CLIENT, UserRole.FREELANCER, UserRole.ADMIN])
+    .enum([UserRole.CLIENT, UserRole.FREELANCER])
     .optional()
     .default(UserRole.FREELANCER),
   mode: z.enum(['login', 'register']).optional().default('login'),

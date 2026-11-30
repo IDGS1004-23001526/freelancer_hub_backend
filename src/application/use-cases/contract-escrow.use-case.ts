@@ -524,6 +524,21 @@ export class ContractEscrowUseCase {
         return rows.map((r) => this.formatContractOutput(r));
     }
 
+    /** Contratos en disputa para el panel de mediación (solo ADMIN, HU-12). */
+    public async listDisputed() {
+        const rows = await prisma.contract.findMany({
+            where: { status: ContractStatus.DISPUTED },
+            include: {
+                milestones: { orderBy: { order: 'asc' } },
+                project: true,
+                freelancer: { include: { profile: true } },
+                client: { include: { profile: true } },
+            },
+            orderBy: { disputeOpenedAt: 'asc' },
+        });
+        return rows.map((r) => this.formatContractOutput(r));
+    }
+
     private mapToDomain(row: any): Contract {
         return new Contract({
             id: row.id,
@@ -587,6 +602,11 @@ export class ContractEscrowUseCase {
             status: row.status,
             fundedAt: row.fundedAt,
             completedAt: row.completedAt,
+            disputeReason: row.disputeReason ?? null,
+            disputeOpenedById: row.disputeOpenedById ?? null,
+            disputeOpenedAt: row.disputeOpenedAt ?? null,
+            disputeResolution: row.disputeResolution ?? null,
+            disputeResolvedAt: row.disputeResolvedAt ?? null,
             createdAt: row.createdAt,
             updatedAt: row.updatedAt,
             milestones: (row.milestones || []).map((m: any) => ({
@@ -602,6 +622,9 @@ export class ContractEscrowUseCase {
                 deliverableHash: m.deliverableHash,
                 submittedAt: m.submittedAt,
                 approvedAt: m.approvedAt,
+                correctionFeedback: m.correctionFeedback ?? null,
+                riceScore: m.riceScore != null ? Number(m.riceScore) : null,
+                riceMetrics: m.riceMetrics ?? null,
             })),
         };
     }

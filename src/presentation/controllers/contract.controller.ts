@@ -1,3 +1,4 @@
+import { PrioritizeMilestonesUseCase } from '../../application/use-cases/prioritize-milestones.use-case.js';
 import { Request, Response, NextFunction } from 'express';
 import { ContractEscrowUseCase } from '../../application/use-cases/contract-escrow.use-case.js';
 import { InvalidTokenException } from '../../domain/exceptions/domain.exception.js';
@@ -5,7 +6,52 @@ import { Container } from '../../container.js';
 import { ContractScopeUseCase } from '../../application/use-cases/contract-scope.use-case.js';
 
 export class ContractController {
-    constructor(private readonly contractEscrowUseCase: ContractEscrowUseCase, private readonly contractScopeUseCase: ContractScopeUseCase) { }
+    constructor(
+        private readonly contractEscrowUseCase: ContractEscrowUseCase,
+        private readonly contractScopeUseCase: ContractScopeUseCase,
+        private readonly prioritizeMilestonesUseCase: PrioritizeMilestonesUseCase
+    ) { }
+
+    /** HU-09: priorización RICE de los hitos de un contrato en borrador. */
+    public prioritizeMilestones = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+        try {
+            const claims = req.user;
+            if (!claims) throw new InvalidTokenException();
+
+            const contractId = String(req.params.id);
+            const result = await this.prioritizeMilestonesUseCase.execute(claims.sub, contractId, req.body);
+
+            Container.logger.info('Hitos priorizados con RICE', {
+                context: 'CONTRACT',
+                action: 'PRIORITIZE_MILESTONES',
+                statusCode: 200,
+                userId: claims.sub,
+                contractId,
+                order: result.milestones.map((m) => `${m.order}:${m.riceScore}`).join(','),
+            });
+
+            res.status(200).json({ success: true, statusCode: 200, message: 'Hitos reordenados por puntaje RICE.', data: result });
+        } catch (error) {
+            next(error);
+        }
+    };
+
+    /** HU-12: listado de contratos en disputa para el mediador (ADMIN). */
+    public listDisputes = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+        try {
+            const result = await this.contractEscrowUseCase.listDisputed();
+            Container.logger.info('Disputas abiertas consultadas', {
+                context: 'CONTRACT',
+                action: 'LIST_DISPUTES',
+                statusCode: 200,
+                userId: req.user?.sub,
+                resultCount: result.length,
+            });
+            res.status(200).json({ success: true, statusCode: 200, data: result });
+        } catch (error) {
+            next(error);
+        }
+    };
 
     public create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
         try {

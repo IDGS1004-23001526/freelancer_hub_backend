@@ -31,6 +31,8 @@ import { PrismaProposalRepository } from './infrastructure/persistence/repositor
 import { SubmitProposalUseCase } from './application/use-cases/submit-proposal.use-case.js';
 import { ProposalController } from './presentation/controllers/proposal.controller.js';
 import { ContractEscrowUseCase } from './application/use-cases/contract-escrow.use-case.js';
+import { PrioritizeMilestonesUseCase } from './application/use-cases/prioritize-milestones.use-case.js';
+import { RicePrioritizationStrategy } from './domain/services/milestone-prioritization.strategy.js';
 import { ContractController } from './presentation/controllers/contract.controller.js';
 import { WalletUseCase } from './application/use-cases/wallet.use-case.js';
 import { WalletController } from './presentation/controllers/wallet.controller.js';
@@ -147,6 +149,7 @@ export class Container {
 
   public static readonly contractEscrowUseCase = new ContractEscrowUseCase();
   public static readonly contractScopeUseCase = new ContractScopeUseCase();
+  public static readonly prioritizeMilestonesUseCase = new PrioritizeMilestonesUseCase(new RicePrioritizationStrategy());
   public static readonly walletUseCase = new WalletUseCase();
   public static readonly submitDeliveryUseCase = new SubmitDeliveryUseCase(Container.storageService);
   public static readonly approveMilestoneUseCase = new ApproveMilestoneUseCase();
@@ -177,7 +180,8 @@ export class Container {
 
   public static readonly contractController = new ContractController(
     Container.contractEscrowUseCase,
-    Container.contractScopeUseCase
+    Container.contractScopeUseCase,
+    Container.prioritizeMilestonesUseCase
   );
 
   public static readonly walletController = new WalletController(

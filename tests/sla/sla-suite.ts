@@ -5,7 +5,8 @@
  *   1. Disponibilidad: cada módulo responde y con el código esperado.
  *   2. Funcionalidad: recorre el flujo de negocio completo
  *      registro -> convocatoria -> propuesta -> contrato -> método de pago -> fondeo Escrow
- *      -> entrega -> aprobación/liberación -> reseñas -> chat -> billetera.
+ *      -> priorización RICE -> entrega -> aprobación/liberación -> billetera y retiro -> reseñas -> chat
+ *      -> disputa con fondos congelados (y resolución por mediador si hay credenciales ADMIN).
  *
  * Cada verificación se registra como una línea JSON en logs/sla/YYYY-MM-DD.jsonl
  * (timestamp, suite, módulo, paso, método, ruta, status, latencia, resultado).
@@ -16,6 +17,7 @@
  *   pnpm test:sla                          # contra http://localhost:4000/api
  *   API_URL=https://api.freelancerhub.org/api WEB_URL=https://freelancerhub.org pnpm test:sla
  *   SLA_MODE=availability pnpm test:sla   # solo disponibilidad (sin crear datos); por defecto: full
+ *   SLA_ADMIN_EMAIL=... SLA_ADMIN_PASSWORD=...  # opcional: prueba también la resolución de disputas
  *
  * Alertas: cuando un módulo pasa de cumplir a no cumplir el SLO (o se recupera) se registra en
  * logs/sla/alerts.jsonl y, si SLA_ALERT_WEBHOOK_URL está definido (webhook de Discord), se envía aviso.
@@ -35,6 +37,9 @@ const SUMMARY_FILE = path.join(LOG_DIR, `summary-${DAY}.jsonl`);
 const ALERTS_FILE = path.join(LOG_DIR, 'alerts.jsonl');
 const ALERT_STATE_FILE = path.join(LOG_DIR, 'alert-state.json');
 const ALERT_WEBHOOK = process.env.SLA_ALERT_WEBHOOK_URL;
+const ADMIN_EMAIL = process.env.SLA_ADMIN_EMAIL;
+const ADMIN_PASSWORD = process.env.SLA_ADMIN_PASSWORD;
+const TEST_CLABE = '012180001234567891';
 
 /** Objetivos de nivel de servicio por verificación. */
 const SLO = {
@@ -171,6 +176,8 @@ async function availabilitySuite(): Promise<void> {
         { module: 'PAYMENTS', step: 'Ruta protegida exige token', url: `${API}/v1/payment-methods`, expected: [401] },
         { module: 'CHAT', step: 'Ruta protegida exige token', url: `${API}/v1/chats`, expected: [401] },
         { module: 'REVIEWS', step: 'Ruta protegida exige token', method: 'POST', url: `${API}/v1/reviews`, body: {}, expected: [401] },
+        { module: 'DECISIONS', step: 'Priorización RICE exige token', method: 'POST', url: `${API}/v1/contracts/00000000-0000-4000-8000-000000000000/milestones/prioritize`, body: {}, expected: [401] },
+        { module: 'DISPUTES', step: 'Panel de mediación exige token', url: `${API}/v1/contracts/disputes`, expected: [401] },
     ];
     for (const c of checks) {
         await call({ suite: A, ...c }).catch(() => undefined);
@@ -248,6 +255,27 @@ async function functionalSuite(): Promise<void> {
     const closed = await call({ suite: F, module: 'PROJECTS', step: 'Convocatoria pasa a CLOSED', url: `${API}/v1/projects/${projectId}`, token: client.token, expected: [200] });
     assertStep('PROJECTS', 'Estado de convocatoria = CLOSED', closed.data.status === 'CLOSED', `estado=${closed.data.status}`);
 
+    // HU-09 (módulo nuevo): priorización RICE de hitos mientras el contrato está en borrador.
+    // Hito 1: (10 x 1 x 0.5) / 5 = 1   |   Hito 2: (100 x 2 x 0.8) / 4 = 40   => el hito 2 debe quedar primero.
+    const riceUrl = `${API}/v1/contracts/${contractId}/milestones/prioritize`;
+    await call({
+        suite: F, module: 'DECISIONS', step: 'RICE rechaza esfuerzo 0', method: 'POST', url: riceUrl, token: client.token,
+        body: { milestones: milestones.map((m) => ({ milestoneId: m.id, reach: 10, impact: 1, confidence: 0.5, effort: 0 })) },
+        expected: [400],
+    });
+    const rice = await call({
+        suite: F, module: 'DECISIONS', step: 'RICE calcula puntajes y reordena hitos', method: 'POST', url: riceUrl, token: client.token,
+        body: {
+            milestones: [
+                { milestoneId: milestones[0].id, reach: 10, impact: 1, confidence: 0.5, effort: 5 },
+                { milestoneId: milestones[1].id, reach: 100, impact: 2, confidence: 0.8, effort: 4 },
+            ],
+        },
+        expected: [200],
+    });
+    const plan: { id: string; riceScore: number }[] = rice.data.milestones;
+    assertStep('DECISIONS', 'Hito con mayor RICE (40) queda primero', plan[0].id === milestones[1].id && plan[0].riceScore === 40 && plan[1].riceScore === 1, `orden=${plan.map((m) => m.riceScore).join(',')}`);
+
     await call({ suite: F, module: 'MILESTONES', step: 'No se aprueba hito sin fondos', method: 'POST', url: `${API}/v1/milestones/${milestones[0].id}/approve`, token: client.token, expected: [403, 409] });
 
     await call({
@@ -260,9 +288,11 @@ async function functionalSuite(): Promise<void> {
     const funded = await call({ suite: F, module: 'ESCROW', step: 'Cliente fondea custodia Escrow', method: 'POST', url: `${API}/v1/contracts/${contractId}/fund`, token: client.token, body: { paymentMethod: 'card', cardLast4: '4242' }, expected: [200] });
     assertStep('ESCROW', 'Contrato IN_PROGRESS con escrow = total', funded.data.status === 'IN_PROGRESS' && Number(funded.data.escrowBalance) === 8000, `estado=${funded.data.status} escrow=${funded.data.escrowBalance}`);
 
-    await call({ suite: F, module: 'CONTRACTS', step: 'Tercero no puede ver el contrato', url: `${API}/v1/contracts/${contractId}`, token: (await register('CLIENT')).token, expected: [403] });
+    const outsider = await register('CLIENT');
+    await call({ suite: F, module: 'CONTRACTS', step: 'Tercero no puede ver el contrato', url: `${API}/v1/contracts/${contractId}`, token: outsider.token, expected: [403] });
 
-    for (const [i, m] of milestones.entries()) {
+    // Las entregas siguen el orden definido por RICE
+    for (const [i, m] of plan.entries()) {
         await call({ suite: F, module: 'MILESTONES', step: `Hito ${i + 1}: freelancer entrega`, method: 'POST', url: `${API}/v1/milestones/${m.id}/deliveries`, token: freelancer.token, body: { notes: 'Entrega automatica de prueba' }, expected: [200, 201] });
         await call({ suite: F, module: 'MILESTONES', step: `Hito ${i + 1}: cliente aprueba y libera pago`, method: 'POST', url: `${API}/v1/milestones/${m.id}/approve`, token: client.token, expected: [200] });
     }
@@ -273,6 +303,13 @@ async function functionalSuite(): Promise<void> {
 
     const wallet = await call({ suite: F, module: 'WALLET', step: 'Billetera del freelancer', url: `${API}/v1/wallet`, token: freelancer.token, expected: [200] });
     assertStep('WALLET', 'Freelancer recibió 8000 - 10% comisión = 7200', Number(wallet.data.availableBalance) === 7200, `saldo=${wallet.data.availableBalance}`);
+
+    // HU-14 (módulo nuevo en web): retiro a CLABE
+    const withdrawUrl = `${API}/v1/wallet/withdraw`;
+    await call({ suite: F, module: 'WALLET', step: 'Retiro mayor al saldo se rechaza', method: 'POST', url: withdrawUrl, token: freelancer.token, body: { amount: 999999, clabeAccount: TEST_CLABE }, expected: [400] });
+    await call({ suite: F, module: 'WALLET', step: 'CLABE inválida se rechaza', method: 'POST', url: withdrawUrl, token: freelancer.token, body: { amount: 100, clabeAccount: '123' }, expected: [400] });
+    const withdrawn = await call({ suite: F, module: 'WALLET', step: 'Freelancer retira 1000 a CLABE', method: 'POST', url: withdrawUrl, token: freelancer.token, body: { amount: 1000, clabeAccount: TEST_CLABE }, expected: [200, 201] });
+    assertStep('WALLET', 'Saldo tras retiro = 6200', Number(withdrawn.data.availableBalance) === 6200, `saldo=${withdrawn.data.availableBalance}`);
 
     await call({ suite: F, module: 'REVIEWS', step: 'Cliente califica (reseña ciega)', method: 'POST', url: `${API}/v1/reviews`, token: client.token, body: { contractId, rating: 5, comment: 'Excelente trabajo en la prueba automatica.' }, expected: [201] });
     const hidden = await call({ suite: F, module: 'REVIEWS', step: 'Freelancer aún no ve reseña del cliente', url: `${API}/v1/reviews/contract/${contractId}`, token: freelancer.token, expected: [200] });
@@ -285,6 +322,58 @@ async function functionalSuite(): Promise<void> {
     const conversationId: string = conv.data?.id ?? conv.data?.conversation?.id;
     await call({ suite: F, module: 'CHAT', step: 'Envío de mensaje', method: 'POST', url: `${API}/v1/chats/${conversationId}/messages`, token: client.token, body: { content: 'Mensaje de prueba automatica' }, expected: [200, 201] });
     await call({ suite: F, module: 'CHAT', step: 'Freelancer lee mensajes', url: `${API}/v1/chats/${conversationId}/messages`, token: freelancer.token, expected: [200] });
+
+    await disputeFlow(client, freelancer, outsider);
+}
+
+type TestUser = Awaited<ReturnType<typeof register>>;
+
+/**
+ * HU-12 (módulo nuevo en web): disputa sobre un segundo contrato fondeado.
+ * Verifica que la disputa congela los fondos y que solo un ADMIN puede dictaminar.
+ */
+async function disputeFlow(client: TestUser, freelancer: TestUser, outsider: TestUser): Promise<void> {
+    const F: Suite = 'FUNCTIONAL';
+    const project = await call({
+        suite: F, module: 'PROJECTS', step: 'Cliente publica 2a convocatoria (disputa)', method: 'POST',
+        url: `${API}/v1/projects`, token: client.token,
+        body: {
+            title: `Prueba SLA ${RUN_ID} disputa`,
+            description: 'Convocatoria generada por la suite automatica para validar el flujo de disputas.',
+            budget: 3000,
+            skills: ['React', 'Node.js', 'PostgreSQL'],
+            estimatedDate: new Date(Date.now() + 15 * 24 * 3600 * 1000).toISOString(),
+        },
+        expected: [201],
+    });
+    const proposal = await call({
+        suite: F, module: 'PROPOSALS', step: 'Propuesta de un hito (disputa)', method: 'POST', url: `${API}/v1/proposals`, token: freelancer.token,
+        body: { projectId: project.data.id, coverLetter: 'Propuesta generada por la suite automatica para validar disputas.', totalPrice: 2000, estimatedDays: 5, milestones: [{ title: 'Entrega unica', amount: 2000, deliveryDays: 5, order: 1 }] },
+        expected: [201],
+    });
+    const contract = await call({ suite: F, module: 'CONTRACTS', step: 'Contrato a disputar', method: 'POST', url: `${API}/v1/contracts`, token: client.token, body: { proposalId: proposal.data.id }, expected: [201] });
+    const contractId: string = contract.data.id;
+    const milestoneId: string = contract.data.milestones[0].id;
+    await call({ suite: F, module: 'ESCROW', step: 'Fondeo del contrato a disputar', method: 'POST', url: `${API}/v1/contracts/${contractId}/fund`, token: client.token, body: { paymentMethod: 'card', cardLast4: '4242' }, expected: [200] });
+
+    const disputeUrl = `${API}/v1/contracts/${contractId}/dispute`;
+    await call({ suite: F, module: 'DISPUTES', step: 'Motivo demasiado corto se rechaza', method: 'POST', url: disputeUrl, token: freelancer.token, body: { reason: 'corto' }, expected: [400] });
+    await call({ suite: F, module: 'DISPUTES', step: 'Tercero no puede abrir disputa', method: 'POST', url: disputeUrl, token: outsider.token, body: { reason: 'Intento de disputa de un usuario ajeno al contrato.' }, expected: [403] });
+    const opened = await call({ suite: F, module: 'DISPUTES', step: 'Freelancer abre disputa', method: 'POST', url: disputeUrl, token: freelancer.token, body: { reason: 'El cliente agregó requisitos fuera de alcance sin aprobar el ajuste.' }, expected: [200] });
+    assertStep('DISPUTES', 'Contrato DISPUTED con escrow retenido = 2000', opened.data.status === 'DISPUTED' && Number(opened.data.escrowBalance) === 2000, `estado=${opened.data.status} escrow=${opened.data.escrowBalance}`);
+    await call({ suite: F, module: 'DISPUTES', step: 'Fondos congelados: no se aprueba hito', method: 'POST', url: `${API}/v1/milestones/${milestoneId}/approve`, token: client.token, expected: [400, 403, 409] });
+    await call({ suite: F, module: 'DISPUTES', step: 'Panel de mediación prohibido a no-ADMIN', url: `${API}/v1/contracts/disputes`, token: client.token, expected: [403] });
+
+    if (!ADMIN_EMAIL || !ADMIN_PASSWORD) {
+        console.log('  (sin SLA_ADMIN_EMAIL/SLA_ADMIN_PASSWORD: se omite la resolución por mediador)');
+        return;
+    }
+    const admin = await call({ suite: F, module: 'AUTH', step: 'Login de mediador (ADMIN)', method: 'POST', url: `${API}/v1/auth/login`, body: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD }, expected: [200] });
+    const adminToken: string = admin.data.accessToken;
+    const queue = await call({ suite: F, module: 'DISPUTES', step: 'Mediador lista disputas abiertas', url: `${API}/v1/contracts/disputes`, token: adminToken, expected: [200] });
+    assertStep('DISPUTES', 'La disputa aparece en el panel de mediación', queue.data.some((c: { id: string }) => c.id === contractId), `abiertas=${queue.data.length}`);
+    const resolved = await call({ suite: F, module: 'DISPUTES', step: 'Mediador dictamina reembolso al cliente', method: 'POST', url: `${disputeUrl}/resolve`, token: adminToken, body: { resolution: 'REFUND' }, expected: [200] });
+    assertStep('DISPUTES', 'Contrato cerrado con escrow = 0', resolved.data.status === 'COMPLETED' && Number(resolved.data.escrowBalance) === 0, `estado=${resolved.data.status} escrow=${resolved.data.escrowBalance}`);
 }
 
 function percentile(values: number[], p: number): number {
