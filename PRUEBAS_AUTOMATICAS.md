@@ -2,6 +2,23 @@
 
 Este documento explica qué pruebas automáticas tiene FreelancerHub, cómo se ejecutan, qué registran en los logs y cómo esos logs sirven para evaluar los niveles de servicio.
 
+## Las 3 pruebas: cómo correrlas
+
+Todo se corre desde `freelancer_hub_backend` con **un solo comando**. El script levanta un entorno de prueba aislado y desechable: base de datos en memoria, backend y frontend. Corre la prueba, imprime el reporte y borra todo al terminar. Solo quedan los logs en `logs/sla/`.
+
+| # | Prueba | Qué responde | Verificaciones | Comando |
+|---|---|---|---|---|
+| 1 | **Disponibilidad** | ¿Cada módulo está arriba y protegido? | 13 | `bash scripts/run-tests.sh --clean --only disponibilidad` |
+| 2 | **Funcional** (flujo de negocio por API; incluye la 1) | ¿La lógica de negocio funciona de punta a punta? | 70 | `bash scripts/run-tests.sh --clean --only funcional` |
+| 3 | **Sistema completo** (navegador real, sin simulaciones) | ¿Frontend, backend y base de datos funcionan juntos? | 7 | `bash scripts/run-tests.sh --clean --only sistema --headed` |
+| — | **Las 3 juntas** | Todo lo anterior en una sola tirada | 77 | `bash scripts/run-tests.sh --clean --headed` |
+
+- `--clean` borra los logs anteriores para que el reporte muestre solo esa ejecución.
+- `--headed` muestra el navegador mientras la prueba 3 llena formularios y da clics por su cuenta. Sin esa opción, corre oculto.
+- Al final de cada comando sale el reporte por módulo: verificaciones, fallas, disponibilidad y p95.
+
+En el servidor de producción, las pruebas 1 y 2 corren solas por timer: la 1 cada 5 minutos y la 2 cada hora, con limpieza de sus datos al terminar (ver sección 2.4). La prueba 3 se ejecuta en local.
+
 ## 1. Resumen
 
 | Qué | Dónde | Cuándo |
@@ -253,6 +270,7 @@ Opciones:
 
 - `--clean` borra los logs anteriores.
 - `--headed` muestra el navegador mientras trabaja la E2E.
+- `--only disponibilidad|funcional|sistema` corre solo una de las 3 pruebas.
 - `--loop` repite todo cada 5 minutos hasta Ctrl+C.
 
 Requisitos:

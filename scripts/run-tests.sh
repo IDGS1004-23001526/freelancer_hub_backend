@@ -5,6 +5,9 @@
 #   bash scripts/run-tests.sh --loop     # repite cada SLA_INTERVAL_SECONDS (300 por defecto) hasta Ctrl+C
 #   bash scripts/run-tests.sh --clean    # borra logs/sla antes de empezar
 #   bash scripts/run-tests.sh --headed   # muestra el navegador de la prueba E2E (para una demostración)
+#   bash scripts/run-tests.sh --only disponibilidad   # solo la prueba 1
+#   bash scripts/run-tests.sh --only funcional        # solo la prueba 2
+#   bash scripts/run-tests.sh --only sistema          # solo la prueba 3 (navegador)
 #
 # Pasos: 1) Postgres desechable (Podman, puerto 5434, sin volumen)  2) esquema Prisma
 #        3) backend :4100  4) frontend :5174  5) mediador  6) suite API (logs/sla/*.jsonl)
@@ -29,14 +32,23 @@ RUN_LOG_DIR="$BACKEND_DIR/logs/sla/run"
 LOOP=false
 CLEAN=false
 HEADED=false
+ONLY=""
 
-for arg in "$@"; do
-    case "$arg" in
+while [ $# -gt 0 ]; do
+    case "$1" in
         --loop) LOOP=true ;;
         --clean) CLEAN=true ;;
         --headed) HEADED=true ;;
-        *) echo "Opción desconocida: $arg"; exit 2 ;;
+        --only)
+            ONLY="${2:-}"; shift
+            case "$ONLY" in
+                disponibilidad|funcional|sistema) ;;
+                *) echo "--only acepta: disponibilidad, funcional o sistema"; exit 2 ;;
+            esac
+            ;;
+        *) echo "Opción desconocida: $1"; exit 2 ;;
     esac
+    shift
 done
 
 STARTED_PIDS=()
@@ -131,11 +143,18 @@ esac
 NODE_ENV=production npx tsx scripts/promote-admin.ts "$SLA_ADMIN_EMAIL" 2>&1 | tail -1 | sed "s/^/  /" || true
 
 run_once() {
-    echo
-    echo "6) Suite automática  $(date '+%Y-%m-%d %H:%M:%S')"
-    API_URL="$API_URL" WEB_URL="$WEB_URL" npx tsx tests/sla/sla-suite.ts || true
-    echo
-    echo "7) E2E de sistema completo (navegador real, sin simulaciones)"
+    if [ -z "$ONLY" ] || [ "$ONLY" = funcional ]; then
+        echo
+        echo "6) Pruebas 1 y 2: disponibilidad + funcional por API  $(date '+%Y-%m-%d %H:%M:%S')"
+        API_URL="$API_URL" WEB_URL="$WEB_URL" npx tsx tests/sla/sla-suite.ts || true
+    elif [ "$ONLY" = disponibilidad ]; then
+        echo
+        echo "6) Prueba 1: disponibilidad  $(date '+%Y-%m-%d %H:%M:%S')"
+        SLA_MODE=availability API_URL="$API_URL" WEB_URL="$WEB_URL" npx tsx tests/sla/sla-suite.ts || true
+    fi
+    if [ -z "$ONLY" ] || [ "$ONLY" = sistema ]; then
+        echo
+        echo "7) Prueba 3: sistema completo en navegador (sin simulaciones)"
     # Usa el Chromium del sistema si Playwright no descargó el suyo.
     local chromium_path=""
     if ! ls "$HOME/.cache/ms-playwright"/chromium* >/dev/null 2>&1; then
@@ -145,6 +164,7 @@ run_once() {
         WEB_URL="$WEB_URL" API_URL="$API_URL" SLA_LOG_DIR="$BACKEND_DIR/logs/sla" E2E_OUTPUT_DIR="$RUN_LOG_DIR/e2e" \
         CHROMIUM_PATH="$chromium_path" E2E_HEADED="$($HEADED && echo 1 || echo 0)" \
         npx playwright test --config playwright.fullstack.config.ts) || true
+    fi
     echo
     echo "8) Reporte histórico"
     npx tsx tests/sla/sla-report.ts
