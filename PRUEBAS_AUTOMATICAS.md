@@ -103,6 +103,24 @@ Ejemplo: al 30-nov-2026, producción tenía 37 usuarios `@freelancerhub.test` y 
 
 En la ejecución local (`scripts/run-tests.sh`), los datos van a la base de datos local en Podman, no a producción.
 
+### 2.5 Respuesta corta para la exposición
+
+> **¿La prueba verifica el backend y el frontend?**
+>
+> Cada capa tiene su prueba.
+>
+> - La suite que corre siempre en producción (cada 5 minutos y cada hora) prueba el **backend a fondo**: lógica de negocio, permisos, saldos y base de datos, todo a través de la API real. Del frontend verifica que la aplicación web publicada esté arriba.
+> - Las **pantallas** (clics, formularios y lo que ve el usuario) las prueba **Playwright** en GitHub Actions en cada push. El despliegue del frontend solo ocurre si esas pruebas pasan.
+>
+> **¿Las pruebas insertan datos?**
+>
+> - La de disponibilidad no.
+> - La funcional sí, en la base de datos real y a propósito, para demostrar que guardar datos funciona. Esos datos se aíslan:
+>   - Los usuarios usan el dominio `@freelancerhub.test`.
+>   - Las convocatorias quedan cerradas y no salen en el feed.
+>   - Las cuentas de prueba no aparecen en el chat.
+>   - El dinero es simulado.
+
 ## 3. Módulos nuevos solicitados por el cliente y su efecto en las pruebas
 
 Durante el proyecto, el cliente pidió completar en web tres funciones del documento de requerimientos:
