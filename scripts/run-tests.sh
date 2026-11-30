@@ -4,9 +4,11 @@
 #   bash scripts/run-tests.sh            # una ejecución + reporte
 #   bash scripts/run-tests.sh --loop     # repite cada SLA_INTERVAL_SECONDS (300 por defecto) hasta Ctrl+C
 #   bash scripts/run-tests.sh --clean    # borra logs/sla antes de empezar
+#   bash scripts/run-tests.sh --headed   # muestra el navegador de la prueba E2E (para una demostración)
 #
 # Pasos: 1) Postgres (Podman, puerto 5433)  2) esquema Prisma  3) backend :4000
-#        4) frontend :5173  5) mediador local  6) suite (logs/sla/*.jsonl)  7) reporte histórico
+#        4) frontend :5173  5) mediador local  6) suite API (logs/sla/*.jsonl)
+#        7) E2E de sistema completo en navegador (módulo E2E_UI)  8) reporte histórico
 # Los servicios que este script arranca se detienen al terminar; los que ya estaban corriendo se dejan igual.
 set -euo pipefail
 
@@ -19,11 +21,13 @@ WEB_URL="http://localhost:5173"
 RUN_LOG_DIR="$BACKEND_DIR/logs/sla/run"
 LOOP=false
 CLEAN=false
+HEADED=false
 
 for arg in "$@"; do
     case "$arg" in
         --loop) LOOP=true ;;
         --clean) CLEAN=true ;;
+        --headed) HEADED=true ;;
         *) echo "Opción desconocida: $arg"; exit 2 ;;
     esac
 done
@@ -112,7 +116,18 @@ run_once() {
     echo "6) Suite automática  $(date '+%Y-%m-%d %H:%M:%S')"
     API_URL="$API_URL" WEB_URL="$WEB_URL" npx tsx tests/sla/sla-suite.ts || true
     echo
-    echo "7) Reporte histórico"
+    echo "7) E2E de sistema completo (navegador real, sin simulaciones)"
+    # Usa el Chromium del sistema si Playwright no descargó el suyo.
+    local chromium_path=""
+    if ! ls "$HOME/.cache/ms-playwright"/chromium* >/dev/null 2>&1; then
+        chromium_path="$(command -v chromium || command -v chromium-browser || command -v google-chrome || true)"
+    fi
+    (cd "$FRONTEND_DIR" && \
+        WEB_URL="$WEB_URL" API_URL="$API_URL" SLA_LOG_DIR="$BACKEND_DIR/logs/sla" E2E_OUTPUT_DIR="$RUN_LOG_DIR/e2e" \
+        CHROMIUM_PATH="$chromium_path" E2E_HEADED="$($HEADED && echo 1 || echo 0)" \
+        npx playwright test --config playwright.fullstack.config.ts) || true
+    echo
+    echo "8) Reporte histórico"
     npx tsx tests/sla/sla-report.ts
 }
 

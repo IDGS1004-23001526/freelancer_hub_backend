@@ -10,6 +10,7 @@ Este documento explica qué pruebas automáticas tiene FreelancerHub, cómo se e
 | Suite **funcional** (flujo de negocio completo, ~70 verificaciones) | Servidor de producción, timer systemd | Cada hora (minuto :02) |
 | Pruebas unitarias e integración (`pnpm test`) | GitHub Actions | En cada push; el deploy solo corre si pasan |
 | Pruebas E2E de interfaz (Playwright, API simulada) | GitHub Actions (repo frontend) | En cada push; el deploy del frontend solo corre si pasan |
+| **E2E de sistema completo** (Playwright, sin simulaciones, 7 verificaciones) | Local, con `scripts/run-tests.sh` | En cada ejecución local, después de la suite |
 
 Código de la suite: [`tests/sla/sla-suite.ts`](tests/sla/sla-suite.ts). Reporte histórico: [`tests/sla/sla-report.ts`](tests/sla/sla-report.ts). Timers: [`deploy/systemd/`](deploy/systemd/).
 
@@ -83,9 +84,34 @@ Simula un caso de negocio real de punta a punta. Cada corrida usa usuarios de pr
 |---|---|---|
 | Suite SLA (disponibilidad y funcional) | **Completo**: llama a la API real por HTTP, igual que la app, y valida códigos, reglas de negocio, permisos y saldos en la BD | Solo disponibilidad: que la aplicación web publicada cargue (200) |
 | Playwright E2E (`e2e/core-business-flow.spec.ts`) | No: las respuestas de la API se simulan con `page.route` | **Completo**: abre un navegador real, llena formularios, da clics y valida lo que se ve en pantalla |
+| **E2E de sistema completo** (`freelancer_hub_frontend/e2e-fullstack/system-flow.spec.ts`) | **Sí, el real** | **Sí, el real** |
 | `pnpm test` (unitarias e integración) | Casos de uso, estrategias (RICE) y validaciones | No |
 
-La suite SLA no da clics en la interfaz: prueba la lógica a través de la API. La interfaz la cubre Playwright en CI. Juntas cubren las dos capas, y la suite SLA es la que corre de forma continua en producción.
+La suite SLA no da clics en la interfaz: prueba la lógica a través de la API. La E2E con API simulada prueba la interfaz por separado. La **E2E de sistema completo** une las dos capas: un navegador real usa el frontend real, que habla con el backend y la base de datos reales.
+
+### 2.3.1 E2E de sistema completo (módulo `E2E_UI`)
+
+Es 100% automática: Playwright abre Chromium y llena los formularios y da los clics por su cuenta. Cada paso hace algo en pantalla y luego lo comprueba por **otra vía**, para demostrar que el dato atravesó todas las capas:
+
+```
+navegador -> frontend -> API -> base de datos -> API -> frontend de otro usuario
+```
+
+| # | Paso | Qué demuestra |
+|---|---|---|
+| 1 | UI: cliente se registra en el formulario | El formulario valida y la app lleva al onboarding |
+| 2 | API confirma que la cuenta existe en la BD | El registro hecho en pantalla se guardó en la base de datos |
+| 3 | UI: cliente publica una convocatoria | Formulario de convocatoria con habilidades, fecha y presupuesto |
+| 4 | API confirma que la convocatoria se guardó | El dato capturado en pantalla llegó a la base de datos |
+| 5 | UI: freelancer se registra en el formulario | El registro funciona con el otro rol |
+| 6 | UI: freelancer cierra sesión e inicia sesión | El login por pantalla funciona contra la API real |
+| 7 | UI: freelancer ve la convocatoria del cliente en el feed | Lo que capturó un usuario lo ve otro en su pantalla, pasando por la BD |
+
+Cada paso se registra en el mismo log (`logs/sla/AAAA-MM-DD.jsonl`) con `module: "E2E_UI"` y `method: "UI"`, así que aparece en el reporte por módulo junto a los demás. Su latencia p95 (~2.4 s) es mayor porque mide un paso completo de usuario (cargar la página, llenar y enviar), no una sola petición HTTP.
+
+Cuando un paso falla, se guardan una captura de pantalla y una traza en `logs/sla/run/e2e/`. Durante el desarrollo la prueba detectó una regla real del formulario: el nombre no admite números.
+
+Corre en local, no en el servidor de producción, porque requiere un navegador instalado.
 
 ### 2.4 ¿Insertan datos?
 
@@ -111,6 +137,7 @@ En la ejecución local (`scripts/run-tests.sh`), los datos van a la base de dato
 >
 > - La suite que corre siempre en producción (cada 5 minutos y cada hora) prueba el **backend a fondo**: lógica de negocio, permisos, saldos y base de datos, todo a través de la API real. Del frontend verifica que la aplicación web publicada esté arriba.
 > - Las **pantallas** (clics, formularios y lo que ve el usuario) las prueba **Playwright** en GitHub Actions en cada push. El despliegue del frontend solo ocurre si esas pruebas pasan.
+> - El **sistema completo junto** lo prueba la **E2E de sistema completo**, que corre en `scripts/run-tests.sh`. Un navegador real, sin simulaciones, se registra, publica una convocatoria y entra con otro usuario a verla. Cada paso se comprueba también contra la API, así que demuestra que el dato viajó de la pantalla a la base de datos y de regreso a la pantalla de otra persona. Es 100% automática.
 >
 > **¿Las pruebas insertan datos?**
 >
@@ -211,6 +238,9 @@ npx tsx tests/sla/sla-report.ts
 
 # Todo en local, en una sola tirada (recomendado para la demostración)
 bash scripts/run-tests.sh --clean
+
+# Igual, pero mostrando el navegador de la E2E para que se vea en vivo
+bash scripts/run-tests.sh --clean --headed
 ```
 
 `scripts/run-tests.sh` hace todo sin pasos manuales:
@@ -219,11 +249,23 @@ bash scripts/run-tests.sh --clean
 2. Sincroniza el esquema de Prisma.
 3. Arranca el backend (:4000) y el frontend (:5173).
 4. Crea el mediador local `sla-mediador@freelancerhub.test` (ADMIN), si no existe.
-5. Corre la suite completa, 70 verificaciones.
-6. Imprime el reporte por módulo.
-7. Apaga el backend y el frontend que arrancó.
+5. Corre la suite de la API (70 verificaciones).
+6. Corre la E2E de sistema completo en navegador (7 verificaciones, módulo `E2E_UI`).
+7. Imprime el reporte por módulo (77 verificaciones).
+8. Apaga el backend y el frontend que arrancó.
 
-Opciones: `--clean` borra los logs anteriores y `--loop` repite la suite cada 5 minutos hasta Ctrl+C. Requiere Podman, Node, `.env` con `DATABASE_URL` y dependencias instaladas en ambos repos.
+Opciones:
+
+- `--clean` borra los logs anteriores.
+- `--headed` muestra el navegador mientras trabaja la E2E.
+- `--loop` repite todo cada 5 minutos hasta Ctrl+C.
+
+Requisitos:
+
+- Podman y Node.
+- `.env` con `DATABASE_URL`.
+- Dependencias instaladas en ambos repos.
+- Chromium: el de Playwright (`npx playwright install chromium`) o el del sistema, que se detecta solo.
 
 En el servidor:
 
