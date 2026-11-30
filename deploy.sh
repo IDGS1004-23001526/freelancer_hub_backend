@@ -17,8 +17,17 @@ set -a; [ -f .env ] && . ./.env; set +a
 DATABASE_URL="postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@127.0.0.1:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-freelancer_hub}?schema=public" \
     npx prisma db push --skip-generate
 
-# Recrea solo el contenedor del backend con la imagen nueva (la BD no se toca)
-podman-compose up -d --no-build backend
+# Recrea solo el contenedor del backend con la imagen nueva (la BD no se toca).
+# --force-recreate es necesario: la imagen conserva el mismo tag y sin él podman-compose
+# deja corriendo el contenedor anterior.
+podman-compose up -d --no-build --force-recreate backend
+
+EXPECTED_IMAGE="$(podman image inspect localhost/freelancer_hub_backend_backend:latest --format '{{.Id}}')"
+RUNNING_IMAGE="$(podman inspect freelancer_hub_backend --format '{{.Image}}')"
+if [ "$EXPECTED_IMAGE" != "$RUNNING_IMAGE" ]; then
+    echo "ERROR: el contenedor no usa la imagen recién construida ($RUNNING_IMAGE != $EXPECTED_IMAGE)"
+    exit 1
+fi
 
 for _ in $(seq 1 30); do
     if curl -sf -o /dev/null "http://127.0.0.1:${PORT:-4000}/api/health"; then
