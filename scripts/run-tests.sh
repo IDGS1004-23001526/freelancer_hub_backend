@@ -6,7 +6,7 @@
 #   bash scripts/run-tests.sh --clean    # borra logs/sla antes de empezar
 #
 # Pasos: 1) Postgres (Podman, puerto 5433)  2) esquema Prisma  3) backend :4000
-#        4) frontend :5173  5) suite (logs/sla/*.jsonl)  6) reporte histórico
+#        4) frontend :5173  5) mediador local  6) suite (logs/sla/*.jsonl)  7) reporte histórico
 # Los servicios que este script arranca se detienen al terminar; los que ya estaban corriendo se dejan igual.
 set -euo pipefail
 
@@ -29,9 +29,15 @@ for arg in "$@"; do
 done
 
 STARTED_PIDS=()
+# Mata el proceso y todos sus descendientes (npm/pnpm lanzan tsx y vite como hijos).
+kill_tree() {
+    local child
+    for child in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$child"; done
+    kill "$1" 2>/dev/null || true
+}
 cleanup() {
     for pid in "${STARTED_PIDS[@]:-}"; do
-        [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+        [ -n "$pid" ] && kill_tree "$pid"
     done
 }
 trap cleanup EXIT INT TERM
@@ -71,7 +77,8 @@ echo "3) Backend"
 if curl -s -o /dev/null "$API_URL/health"; then
     echo "  Ya estaba corriendo (si las pruebas fallan con 429, reinícialo con AUTH_RATE_LIMIT_MAX=200)"
 else
-    AUTH_RATE_LIMIT_MAX=200 pnpm dev > "$RUN_LOG_DIR/backend.log" 2>&1 &
+    PKG_RUN="npm run"; command -v pnpm >/dev/null && PKG_RUN="pnpm"
+    AUTH_RATE_LIMIT_MAX=200 $PKG_RUN dev > "$RUN_LOG_DIR/backend.log" 2>&1 &
     STARTED_PIDS+=($!)
     wait_for "$API_URL/health" "Backend"
 fi
@@ -85,12 +92,27 @@ else
     wait_for "$WEB_URL" "Frontend"
 fi
 
+echo "5) Mediador local (ADMIN)"
+# Cuenta de mediador solo para la BD local: permite probar también la resolución de disputas.
+# Se puede sobreescribir con SLA_ADMIN_EMAIL / SLA_ADMIN_PASSWORD.
+export SLA_ADMIN_EMAIL="${SLA_ADMIN_EMAIL:-sla-mediador@freelancerhub.test}"
+export SLA_ADMIN_PASSWORD="${SLA_ADMIN_PASSWORD:-MediadorLocal2026x}"
+reg_status="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$API_URL/v1/auth/register" \
+    -H 'Content-Type: application/json' \
+    -d "{\"email\":\"$SLA_ADMIN_EMAIL\",\"password\":\"$SLA_ADMIN_PASSWORD\",\"fullName\":\"Mediador SLA\",\"role\":\"CLIENT\"}")"
+case "$reg_status" in
+    201) echo "  Cuenta creada" ;;
+    409) echo "  La cuenta ya existía" ;;
+    *) echo "  AVISO: registro respondió $reg_status; la suite omitirá la parte del mediador si no puede entrar" ;;
+esac
+NODE_ENV=production npx tsx scripts/promote-admin.ts "$SLA_ADMIN_EMAIL" 2>&1 | tail -1 | sed "s/^/  /" || true
+
 run_once() {
     echo
-    echo "5) Suite automática  $(date '+%Y-%m-%d %H:%M:%S')"
+    echo "6) Suite automática  $(date '+%Y-%m-%d %H:%M:%S')"
     API_URL="$API_URL" WEB_URL="$WEB_URL" npx tsx tests/sla/sla-suite.ts || true
     echo
-    echo "6) Reporte histórico"
+    echo "7) Reporte histórico"
     npx tsx tests/sla/sla-report.ts
 }
 
