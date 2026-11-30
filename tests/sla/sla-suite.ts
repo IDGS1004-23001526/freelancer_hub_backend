@@ -16,6 +16,9 @@
  *   pnpm test:sla                          # contra http://localhost:4000/api
  *   API_URL=https://api.freelancerhub.org/api WEB_URL=https://freelancerhub.org pnpm test:sla
  *   SLA_MODE=availability pnpm test:sla   # solo disponibilidad (sin crear datos); por defecto: full
+ *
+ * Alertas: cuando un módulo pasa de cumplir a no cumplir el SLO (o se recupera) se registra en
+ * logs/sla/alerts.jsonl y, si SLA_ALERT_WEBHOOK_URL está definido (webhook de Discord), se envía aviso.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,6 +32,9 @@ const LOG_DIR = path.resolve(process.cwd(), 'logs', 'sla');
 const DAY = new Date().toISOString().slice(0, 10);
 const LOG_FILE = path.join(LOG_DIR, `${DAY}.jsonl`);
 const SUMMARY_FILE = path.join(LOG_DIR, `summary-${DAY}.jsonl`);
+const ALERTS_FILE = path.join(LOG_DIR, 'alerts.jsonl');
+const ALERT_STATE_FILE = path.join(LOG_DIR, 'alert-state.json');
+const ALERT_WEBHOOK = process.env.SLA_ALERT_WEBHOOK_URL;
 
 /** Objetivos de nivel de servicio por verificación. */
 const SLO = {
@@ -288,7 +294,7 @@ function percentile(values: number[], p: number): number {
     return sorted[Math.max(0, idx)];
 }
 
-function summarize(): boolean {
+function summarize(moduleStatus: Map<string, { met: boolean; detail: string }>): boolean {
     const byModule = new Map<string, CheckRecord[]>();
     for (const r of records) {
         if (!byModule.has(r.module)) byModule.set(r.module, []);
@@ -307,6 +313,13 @@ function summarize(): boolean {
         const p95 = percentile(latencies, 95);
         const met = availability >= SLO.availabilityPct && p95 <= SLO.latencyP95Ms;
         allMet &&= met;
+        const lastFail = list.filter((r) => r.result === 'FAIL').at(-1);
+        moduleStatus.set(module, {
+            met,
+            detail: lastFail
+                ? `${lastFail.step}: ${lastFail.error ?? `status ${lastFail.status}`}`
+                : `disponibilidad ${availability}%, p95 ${p95}ms`,
+        });
 
         console.log(
             `${module.padEnd(14)} ${String(list.length).padStart(6)} ${String(passed).padStart(4)}   ${String(availability).padStart(6)}%  ${String(p50).padStart(5)}  ${String(p95).padStart(5)}  ${met ? 'CUMPLE' : 'NO CUMPLE'}`
@@ -323,6 +336,68 @@ function summarize(): boolean {
     return failed === 0 && allMet;
 }
 
+interface AlertState {
+    /** Módulos que actualmente NO cumplen el SLO, con el momento en que empezó el incidente. */
+    failing: Record<string, { since: string; detail: string }>;
+}
+
+function readAlertState(): AlertState {
+    try {
+        return JSON.parse(fs.readFileSync(ALERT_STATE_FILE, 'utf8')) as AlertState;
+    } catch {
+        return { failing: {} };
+    }
+}
+
+/**
+ * Compara el resultado de esta corrida con el estado anterior y alerta solo en cambios de estado:
+ * DEGRADADO (cumplía y dejó de cumplir) o RECUPERADO (con la duración del incidente, base del MTTR).
+ * Así no se envía un aviso cada 5 minutos mientras dura una misma falla.
+ */
+async function processAlerts(moduleStatus: Map<string, { met: boolean; detail: string }>): Promise<void> {
+    const state = readAlertState();
+    const now = new Date();
+    const events: { type: 'DEGRADADO' | 'RECUPERADO'; module: string; detail: string; since: string; durationMin?: number }[] = [];
+
+    for (const [module, { met, detail }] of moduleStatus) {
+        const open = state.failing[module];
+        if (!met && !open) {
+            state.failing[module] = { since: now.toISOString(), detail };
+            events.push({ type: 'DEGRADADO', module, detail, since: now.toISOString() });
+        } else if (met && open) {
+            const durationMin = Math.round((now.getTime() - new Date(open.since).getTime()) / 60000);
+            delete state.failing[module];
+            events.push({ type: 'RECUPERADO', module, detail: open.detail, since: open.since, durationMin });
+        }
+    }
+
+    if (events.length === 0) return;
+    fs.writeFileSync(ALERT_STATE_FILE, JSON.stringify(state, null, 2), 'utf8');
+
+    for (const e of events) {
+        fs.appendFileSync(ALERTS_FILE, `${JSON.stringify({ timestamp: now.toISOString(), runId: RUN_ID, ...e })}\n`, 'utf8');
+        console.log(`ALERTA ${e.type} ${e.module}: ${e.detail}${e.durationMin !== undefined ? ` (duró ${e.durationMin} min)` : ''}`);
+    }
+
+    if (!ALERT_WEBHOOK) return;
+    const lines = events.map((e) =>
+        e.type === 'DEGRADADO'
+            ? `🔴 **${e.module}** no cumple SLO: ${e.detail}`
+            : `🟢 **${e.module}** recuperado tras ${e.durationMin} min (falla: ${e.detail})`
+    );
+    try {
+        const res = await fetch(ALERT_WEBHOOK, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ content: `**FreelancerHub SLA** (run ${RUN_ID}, ${API})\n${lines.join('\n')}` }),
+            signal: AbortSignal.timeout(10_000),
+        });
+        if (!res.ok) console.error(`Webhook de alertas respondió ${res.status}`);
+    } catch (err) {
+        console.error(`No se pudo enviar la alerta: ${err instanceof Error ? err.message : String(err)}`);
+    }
+}
+
 async function main(): Promise<void> {
     console.log(`FreelancerHub SLA suite  run=${RUN_ID}  mode=${MODE}  api=${API}  web=${WEB}\n`);
     await availabilitySuite();
@@ -333,7 +408,9 @@ async function main(): Promise<void> {
             console.error(`\nFlujo funcional detenido: ${err instanceof Error ? err.message : String(err)}`);
         }
     }
-    const ok = summarize();
+    const moduleStatus = new Map<string, { met: boolean; detail: string }>();
+    const ok = summarize(moduleStatus);
+    await processAlerts(moduleStatus);
     process.exitCode = ok ? 0 : 1;
 }
 

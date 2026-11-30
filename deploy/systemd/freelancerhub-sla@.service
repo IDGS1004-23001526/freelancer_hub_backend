@@ -9,6 +9,8 @@ Environment=PATH=%h/.nvm/versions/node/v26.13.1/bin:/usr/local/bin:/usr/bin
 Environment=API_URL=https://api.freelancerhub.org/api
 Environment=WEB_URL=https://freelancerhub.org
 Environment=SLA_MODE=%i
+# Opcional: SLA_ALERT_WEBHOOK_URL=https://discord.com/api/webhooks/... (el '-' ignora si no existe)
+EnvironmentFile=-%h/.config/freelancerhub-sla.env
 ExecStart=%h/freelancer_hub_backend/node_modules/.bin/tsx tests/sla/sla-suite.ts
 # exit 1 = algun check fallo o SLO no cumplido; queda en logs, no es error del servicio
 SuccessExitStatus=1

@@ -23,3 +23,18 @@ journalctl --user -u 'freelancerhub-sla@*' -n 100
 node_modules/.bin/tsx tests/sla/sla-report.ts            # histórico por módulo
 node_modules/.bin/tsx tests/sla/sla-report.ts 2026-12-01 # un día
 ```
+
+## Alertas
+
+La suite registra cambios de estado por módulo en `logs/sla/alerts.jsonl`:
+- `DEGRADADO`: el módulo dejó de cumplir el SLO.
+- `RECUPERADO`: el módulo vuelve a cumplirlo; incluye `durationMin`, que sirve para calcular el MTTR.
+
+Solo avisa cuando cambia el estado, no en cada corrida.
+
+Para recibir el aviso en Discord (Canal > Editar > Integraciones > Webhooks):
+
+```bash
+echo 'SLA_ALERT_WEBHOOK_URL=https://discord.com/api/webhooks/...' > ~/.config/freelancerhub-sla.env
+chmod 600 ~/.config/freelancerhub-sla.env
+```
