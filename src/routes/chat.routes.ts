@@ -116,6 +116,8 @@ chatRouter.get('/contacts', async (req: Request, res: Response) => {
       where: {
         id: { not: userId },
         isActive: true,
+        // Las cuentas de la suite automática SLA (@freelancerhub.test) no son usuarios reales
+        NOT: { email: { endsWith: '@freelancerhub.test' } },
         ...(search
           ? {
               OR: [
