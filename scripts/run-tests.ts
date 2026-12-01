@@ -8,6 +8,7 @@
  *   npm run test:all -- --only sistema --headed       # solo la prueba 3, mostrando el navegador
  *   npm run test:all -- --clean                       # borra logs/sla antes de empezar
  *   npm run test:all -- --loop                        # repite cada SLA_INTERVAL_SECONDS (300) hasta Ctrl+C
+ *   npm run test:all -- --cada 120                    # modo demostración: deja el sistema arriba y repite cada 120 s
  *
  * Pasos: 1) Postgres desechable (Podman, puerto 5434, en memoria)  2) esquema Prisma
  *        3) backend :4100  4) frontend :5174  5) mediador  6) pruebas 1 y 2 por API
@@ -49,11 +50,17 @@ let loop = false;
 let clean = false;
 let headed = false;
 let only: Only = '';
+let intervalSeconds = Number(process.env.SLA_INTERVAL_SECONDS || 300);
 for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === '--loop') loop = true;
     else if (arg === '--clean') clean = true;
     else if (arg === '--headed') headed = true;
+    else if (arg === '--cada') {
+        intervalSeconds = Number(args[++i]);
+        if (!Number.isFinite(intervalSeconds) || intervalSeconds < 30) fail('--cada necesita segundos (mínimo 30), por ejemplo --cada 120');
+        loop = true;
+    }
     else if (arg === '--only') {
         const value = args[++i];
         if (value !== 'disponibilidad' && value !== 'funcional' && value !== 'sistema') {
@@ -298,11 +305,22 @@ async function runOnce() {
 
 await prepareEnvironment();
 if (loop) {
-    const interval = Number(process.env.SLA_INTERVAL_SECONDS || 300);
-    console.log(`Modo continuo: cada ${interval}s. Ctrl+C para terminar.`);
+    const banner = () =>
+        console.log(
+            `\n================ SISTEMA ARRIBA ================\n` +
+                `  Aplicación:  ${WEB_URL}   (registra una cuenta y usa la app)\n` +
+                `  API:         ${API_URL}\n` +
+                `  Mediador:    ${ADMIN_EMAIL} / ${ADMIN_PASSWORD}\n` +
+                `  Pruebas:     se repiten cada ${intervalSeconds} s\n` +
+                `  Ver logs:    en otra terminal, npm run logs -- --desde HH:MM\n` +
+                `  Ctrl+C apaga todo y borra la base de datos desechable.\n` +
+                `================================================`,
+        );
     for (;;) {
         await runOnce();
-        await sleep(interval * 1000);
+        banner();
+        console.log(`Siguiente corrida: ${new Date(Date.now() + intervalSeconds * 1000).toLocaleTimeString('es-MX', { hour12: false })}`);
+        await sleep(intervalSeconds * 1000);
     }
 } else {
     await runOnce();

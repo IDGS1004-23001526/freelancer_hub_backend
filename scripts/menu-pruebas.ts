@@ -60,6 +60,13 @@ const OPTIONS: Option[] = [
         description: 'Corre las pruebas 1, 2 y 3 en una sola tirada e imprime el reporte por módulo.',
         args: [],
     },
+    {
+        key: '5',
+        title: 'Modo demostración: sistema arriba + pruebas cada 2 minutos',
+        description:
+            'Levanta todo, corre las pruebas y deja la aplicación abierta en http://localhost:5174 para hacer un flujo en vivo. Las pruebas se repiten solas. Ver logs en otra terminal: npm run logs -- --desde HH:MM. Ctrl+C para apagar.',
+        args: ['--cada', '120'],
+    },
 ];
 
 // ------------------------------------------------------------------ diagnóstico
@@ -164,7 +171,8 @@ for (;;) {
     const option = OPTIONS.find((o) => o.key === answer);
 
     if (option) {
-        const args = [...option.args, ...(clean ? ['--clean'] : []), ...(headed ? ['--headed'] : [])];
+        // En modo demostración el navegador de la prueba 3 no se muestra, para no tapar el flujo en vivo.
+        const args = [...option.args, ...(clean ? ['--clean'] : []), ...(headed && option.key !== '5' ? ['--headed'] : [])];
         console.log(`\n${C.bold(`▶ ${option.title}`)}\n${C.dim(option.description)}\n`);
         rl.pause();
         const code = await runTests(args);

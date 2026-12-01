@@ -41,6 +41,7 @@ Abre un menú con las 3 pruebas y una descripción corta de cada una. También p
 | 2 | **Funcional** (flujo de negocio por API; incluye la 1) | ¿La lógica de negocio funciona de punta a punta? | 70 | `npm run test:all -- --clean --only funcional` |
 | 3 | **Sistema completo** (navegador real, sin simulaciones) | ¿Frontend, backend y base de datos funcionan juntos? | 7 | `npm run test:all -- --clean --only sistema --headed` |
 | — | **Las 3 juntas** | Todo lo anterior en una sola tirada | 77 | `npm run test:all -- --clean --headed` |
+| — | **Modo demostración** | Deja el sistema arriba en http://localhost:5174 y repite las 3 cada 2 min | 77 por vuelta | `npm run test:all -- --clean --cada 120` |
 
 - El `--` después de `test:all` es obligatorio: así npm le pasa las opciones al script.
 - `--clean` borra los logs anteriores para que el reporte muestre solo esa ejecución.
@@ -321,6 +322,8 @@ Opciones:
 - `--headed` muestra el navegador mientras trabaja la E2E.
 - `--only disponibilidad|funcional|sistema` corre solo una de las 3 pruebas.
 - `--loop` repite todo cada 5 minutos hasta Ctrl+C.
+- `--cada 120` es el modo demostración: igual que `--loop`, pero cada 120 s y mostrando la URL de la aplicación para usarla en vivo.
+- `npm run logs -- --desde 09:10` muestra los logs de aplicación y de pruebas desde esa hora local (`--usuario`, `--solo app|pruebas`, `--csv`). Guía de la exposición: [GUIA_EXPOSICION.md](GUIA_EXPOSICION.md).
 
 Requisitos: ver "Preparar la computadora" al inicio de este documento.
 
