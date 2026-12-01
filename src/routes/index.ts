@@ -14,6 +14,7 @@ import { contractRouter } from '../presentation/routes/contract.routes.js';
 import { milestoneRouter } from '../presentation/routes/milestone.routes.js';
 import { walletRouter } from '../presentation/routes/wallet.routes.js';
 import { paymentMethodRouter } from '../presentation/routes/payment-method.routes.js';
+import { reviewRouter } from '../presentation/routes/review.routes.js';
 import { chatRouter } from './chat.routes.js';
 
 
@@ -51,6 +52,12 @@ apiRouter.use('/milestones', milestoneRouter);
 
 // Rutas de la API v1 (Módulo de Billetera Digital, Service Fee y Retiros - FLH-WALLET-01)
 apiRouter.use('/v1/wallet', walletRouter);
+
+// Rutas de la API v1 (Módulo de Métodos de Pago PCI-DSS - FREEL-31 / PAY-01)
+apiRouter.use('/v1/payment-methods', paymentMethodRouter);
+
+// Rutas de la API v1 (Módulo de Reseñas Ciegas - HU-13)
+apiRouter.use('/v1/reviews', reviewRouter);
 
 // Rutas de la API v1 (Módulo de Chats y Mensajería en Tiempo Real)
 apiRouter.use('/v1/chats', chatRouter);

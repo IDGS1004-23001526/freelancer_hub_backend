@@ -289,6 +289,13 @@ export class PaymentMethodNotFoundException extends DomainException {
   }
 }
 
+export class MilestoneAlreadySubmittedException extends DomainException {
+  public readonly statusCode = 409;
+  constructor() {
+    super('Este hito ya tiene una entrega en revisión. No se permiten nuevas entregas hasta que el cliente dictamine.');
+  }
+}
+
 export class PaymentMethodForbiddenException extends DomainException {
   public readonly statusCode = 403;
   constructor() {
